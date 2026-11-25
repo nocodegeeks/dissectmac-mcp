@@ -1,17 +1,10 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { checkScanPath, checkTrashPath, resolveUserPath } from '../../src/lib/path-guard.js'
 
 const HOME = '/Users/tester'
-
-beforeEach(() => {
-  vi.stubEnv('HOME', HOME)
-})
-afterEach(() => {
-  vi.unstubAllEnvs()
-})
 
 const SCAN_ALLOW = [
   '~',
@@ -21,14 +14,17 @@ const SCAN_ALLOW = [
   '/Library/Caches',
   '/Library/Logs',
   '/Volumes/Backup/Movies',
-  '/private/var/folders/ab/T',
 ]
-const SCAN_DENY = ['/', '/System', '/usr/local', '/etc', '/Users/other', '/Users/Sharedx', '/Volumes']
+const SCAN_DENY = ['/', '/System', '/usr/local', '/etc', '/Users/other', '/Users/Sharedx', '/Volumes',
+  '/Volumes/Macintosh HD/System/Library/nope',
+  '/Volumes/Macintosh HD/private/var/root/x']
 const TRASH_ALLOW = [
   '~/Downloads/big.mov',
   '~/Library/Caches/com.foo',
   '/Applications/Foo.app',
   '/Volumes/Backup/old',
+  '~/Documents/old.pdf',
+  '~/Library/Application Support/Foo',
 ]
 const TRASH_DENY_EXTRA = [
   '~',
@@ -45,6 +41,12 @@ const TRASH_DENY_EXTRA = [
   '/private/etc/hosts',
   '/Applications',
   '/Volumes/Backup',
+  '/private/var/folders/xx',
+  '~/Documents',
+  '~/Library/Application Support',
+  '/Volumes/Macintosh HD/System/Library/nope',
+  '/Volumes/Macintosh HD/Users/tester/Library/Keychains/nope',
+  '/Volumes/Macintosh HD/private/var/root/x',
 ]
 
 describe('checkScanPath', () => {
@@ -60,7 +62,7 @@ describe('checkScanPath', () => {
     const v = checkScanPath(p, HOME)
     expect(v.allowed).toBe(false)
     expect(v.reason).toContain('absolute or ~/')
-    expect(resolveUserPath(p)).toBeNull()
+    expect(resolveUserPath(p, HOME)).toBeNull()
   })
   it('normalises .. so it cannot escape an allowed root', () => {
     expect(checkScanPath('~/Downloads/../../other', HOME).allowed).toBe(false)
@@ -93,5 +95,48 @@ describe('checkTrashPath', () => {
   })
   it('denies protected paths regardless of letter case', () => {
     expect(checkTrashPath('~/library/keychains/x', HOME).allowed).toBe(false)
+  })
+})
+
+const TMP = os.tmpdir()
+const tmpReal = fs.realpathSync(TMP)
+const underFolders = tmpReal.startsWith('/private/var/folders/')
+
+describe('hardening', () => {
+  it.skipIf(!underFolders)('allows scan inside os.tmpdir() but not trash of the temp roots', () => {
+    const f = path.join(TMP, `pg-${process.pid}.txt`)
+    fs.writeFileSync(f, 'x')
+    try {
+      expect(checkScanPath(f, HOME).allowed).toBe(true)
+      expect(checkTrashPath(f, HOME).allowed).toBe(true)
+    } finally {
+      fs.rmSync(f, { force: true })
+    }
+    expect(checkTrashPath(TMP, HOME).allowed).toBe(false)
+    expect(checkTrashPath(path.dirname(tmpReal), HOME).allowed).toBe(false)
+    expect(checkScanPath('/private/var/folders/xx', HOME).allowed).toBe(false)
+  })
+  it('denies everything when home is /', () => {
+    expect(checkTrashPath('/Library/Preferences', '/').allowed).toBe(false)
+    expect(checkTrashPath('/opt/x', '/').allowed).toBe(false)
+    expect(checkScanPath('/Applications', '/').allowed).toBe(false)
+  })
+  it('keeps a trailing space in the filename', () => {
+    const v = checkScanPath('~/Downloads/report ', HOME)
+    expect(v.resolved).toBe('/Users/tester/Downloads/report ')
+  })
+  it('resolves a missing leaf under a symlinked dir to the symlink target', () => {
+    const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pg-')))
+    try {
+      fs.symlinkSync('/usr', path.join(dir, 'link'))
+      const v = checkScanPath(path.join(dir, 'link', 'nope', 'x'), '/nonexistent-home-for-test')
+      expect(v.resolved).toBe(path.join(fs.realpathSync('/usr'), 'nope', 'x'))
+      expect(v.allowed).toBe(false)
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  })
+  it('expands ~ against the home argument, not process.env.HOME', () => {
+    expect(resolveUserPath('~/x', '/Users/fake')).toBe('/Users/fake/x')
   })
 })

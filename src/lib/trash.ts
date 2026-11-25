@@ -15,15 +15,6 @@ export interface TrashOutcome {
 const OSASCRIPT = '/usr/bin/osascript'
 const BATCH = 50
 
-/** Escapes a string for use inside an AppleScript string literal: only `\` and `"` need it. */
-function asString(s: string): string {
-  return '"' + s.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"'
-}
-
-export function toAppleScriptList(paths: string[]): string {
-  return '{' + paths.map((p) => `POSIX file ${asString(p)} as alias`).join(', ') + '}'
-}
-
 /** Drops exact duplicates and any path whose ancestor is also listed. Keeps first-seen order. */
 export function dedupeNested(paths: string[]): string[] {
   const unique = [...new Set(paths)]
@@ -31,19 +22,23 @@ export function dedupeNested(paths: string[]): string[] {
 }
 
 /**
- * Symlinks go through NSFileManager (JXA), never Finder: `POSIX file "…" as alias`
- * resolves a leaf symlink, so Finder would trash the file the link points at
- * (verified on macOS 26). trashItemAtURL on a file URL moves the link itself.
- * Paths are passed as argv, so no escaping is involved.
+ * Trashes each argv item independently with NSFileManager trashItemAtURL (JXA), not Finder:
+ * Finder's `POSIX file "…" as alias` follows a leaf symlink and trashes its target, needs an
+ * Automation grant, and asks for Touch ID on some paths. trashItemAtURL on a file URL moves
+ * the item itself (a symlink stays a symlink). Paths travel as argv, so nothing is escaped.
+ * Output: one line per item, `OK\t<index>\t<path>` or `ERR\t<index>\t<path>\t<message>`,
+ * with tabs and newlines inside path and message flattened to spaces.
  */
-const JXA_TRASH = `function run(argv) {
+export const JXA_TRASH = `function run(argv) {
   ObjC.import('Foundation')
   var fm = $.NSFileManager.defaultManager
+  var flat = function (s) { return String(s).replace(/[\\t\\n\\r]/g, ' ') }
   var out = []
   for (var i = 0; i < argv.length; i++) {
     var err = $()
     var ok = fm.trashItemAtURLResultingItemURLError($.NSURL.fileURLWithPath(argv[i]), null, err)
-    out.push(ok ? 'OK' : 'ERR ' + String(ObjC.unwrap(err.localizedDescription)).replace(/\\n/g, ' '))
+    out.push(ok ? 'OK\\t' + i + '\\t' + flat(argv[i])
+                : 'ERR\\t' + i + '\\t' + flat(argv[i]) + '\\t' + flat(ObjC.unwrap(err.localizedDescription)))
   }
   return out.join('\\n')
 }`
@@ -57,61 +52,36 @@ function exists(p: string): boolean {
   }
 }
 
-function isSymlink(p: string): boolean {
-  try {
-    return fs.lstatSync(p).isSymbolicLink()
-  } catch {
-    return false
-  }
-}
-
 function errorText(r: { stderr: string; stdout: string; exitCode: number | null; timedOut: boolean }): string {
-  if (r.timedOut) return 'Timed out waiting for Finder (a permission dialog may be open)'
-  const text = (r.stderr || r.stdout).trim().replace(/\s+/g, ' ')
+  if (r.timedOut) return 'Timed out waiting for osascript'
+  const text = r.stderr.trim().replace(/\s+/g, ' ')
   return text || `osascript exited with code ${r.exitCode}`
 }
 
 /**
- * Moves paths to the Trash. Whether a path counts as moved is decided by checking
- * that it no longer exists afterwards, not by trusting osascript's exit code.
+ * Moves paths to the Trash, one osascript per batch of ≤ 50. Whether a path counts as
+ * moved is decided by lstat afterwards (path gone), not by osascript's report.
  * Never deletes anything itself.
  */
 export async function trashPaths(paths: string[], timeoutMs: number, deps: TrashDeps = {}): Promise<TrashOutcome> {
   const run = deps.run ?? runCommand
   const deadline = Date.now() + timeoutMs
-  const left = () => Math.max(1, deadline - Date.now())
   const reasons = new Map<string, string>()
 
-  const links = paths.filter(isSymlink)
-  const plain = paths.filter((p) => !links.includes(p))
-
-  for (let i = 0; i < plain.length; i += BATCH) {
-    const batch = plain.slice(i, i + BATCH)
-    const script = `tell application "Finder" to delete ${toAppleScriptList(batch)}`
-    const r = await run(OSASCRIPT, ['-e', script], { timeoutMs: left() })
-    if (r.exitCode === 0 && !r.timedOut) continue
-    if (r.timedOut) {
-      // A hung Finder usually means a dialog; do not stack more calls behind it.
-      batch.forEach((p) => reasons.set(p, errorText(r)))
+  for (let i = 0; i < paths.length; i += BATCH) {
+    const batch = paths.slice(i, i + BATCH)
+    const remaining = deadline - Date.now()
+    if (remaining <= 0) {
+      batch.forEach((p) => reasons.set(p, 'time budget exhausted before trashing'))
       continue
     }
-    // Retry each still-present path once, alone, to attribute the failure.
-    for (const p of batch.filter(exists)) {
-      const one = await run(OSASCRIPT, ['-e', `tell application "Finder" to delete ${toAppleScriptList([p])}`], {
-        timeoutMs: left(),
-      })
-      if (one.exitCode !== 0 || one.timedOut) reasons.set(p, errorText(one))
+    const r = await run(OSASCRIPT, ['-l', 'JavaScript', '-e', JXA_TRASH, ...batch], { timeoutMs: remaining })
+    for (const line of r.stdout.split('\n')) {
+      const [status, idx, , ...msg] = line.split('\t')
+      const p = batch[Number(idx)]
+      if (status === 'ERR' && p !== undefined) reasons.set(p, msg.join(' ') || 'Could not move to the Trash')
     }
-  }
-
-  if (links.length > 0) {
-    const r = await run(OSASCRIPT, ['-l', 'JavaScript', '-e', JXA_TRASH, ...links], { timeoutMs: left() })
-    const lines = r.stdout.split('\n')
-    links.forEach((p, idx) => {
-      const line = lines[idx] ?? ''
-      if (line.startsWith('ERR ')) reasons.set(p, line.slice(4))
-      else if (r.exitCode !== 0 || r.timedOut) reasons.set(p, errorText(r))
-    })
+    if (r.exitCode !== 0 || r.timedOut) batch.forEach((p) => reasons.has(p) || reasons.set(p, errorText(r)))
   }
 
   const moved: string[] = []

@@ -10,6 +10,7 @@ import { fail, ok, type Fail, type Result } from '../lib/types.js'
 
 export const TRASH_TIMEOUT_MS = 60_000
 const MAX_PATHS = 50
+const MIN_TRASH_BUDGET_MS = 2000
 
 export interface MoveToTrashInput {
   paths: string[]
@@ -129,8 +130,8 @@ export async function moveToTrash(
     sizes.set(p, remaining > 0 ? await du(p, remaining) : null)
   }
 
-  // 4. Confirm gate.
-  if (!input.confirm) {
+  // 4. Confirm gate: only the boolean true counts ("true", 1, {} do not).
+  if (input.confirm !== true) {
     const would_move = unique.map((p) => {
       const bytes = sizes.get(p) ?? null
       return { path: p, bytes, human: bytes === null ? null : formatBytes(bytes) }
@@ -147,8 +148,12 @@ export async function moveToTrash(
     }
   }
 
-  // 5. Trash.
-  const out = await trashPaths(unique, Math.max(1, deadline - Date.now()), { run: deps.run })
+  // 5. Trash, unless too little budget is left to do it safely.
+  const left = deadline - Date.now()
+  const out =
+    left < MIN_TRASH_BUDGET_MS
+      ? { moved: [], failed: unique.map((p) => ({ path: p, reason: 'time budget exhausted before trashing' })) }
+      : await trashPaths(unique, left, { run: deps.run })
   const reclaimed_bytes = out.moved.reduce((s, p) => s + (sizes.get(p) ?? 0), 0)
   return ok(
     { moved: out.moved, failed: out.failed, reclaimed_bytes },

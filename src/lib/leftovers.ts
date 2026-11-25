@@ -66,10 +66,14 @@ export function categorize(p: string, home: string): LeftoverCategory {
   return 'Other'
 }
 
+export function isValidBundleId(s: string): boolean {
+  return /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(s) && !s.includes('..')
+}
+
 export function parseAppInput(input: string): { kind: 'bundle_id' | 'name'; value: string } {
   const s = input.trim()
   const isApp = /\.app$/i.test(s)
-  if (!isApp && s.includes('.') && !/\s/.test(s)) return { kind: 'bundle_id', value: s }
+  if (!isApp && s.includes('.') && isValidBundleId(s)) return { kind: 'bundle_id', value: s }
   return { kind: 'name', value: isApp ? s.slice(0, -4) : s }
 }
 
@@ -120,8 +124,13 @@ export async function heuristicCandidates(
     for (const item of await list(dir)) {
       const itemLower = item.toLowerCase()
       const itemPath = join(dir, item)
-      // A (plus the full bundle id, which the source's name-only match misses for entries like com.google.Chrome)
-      if ((lowerName !== '' && itemLower.includes(lowerName)) || (lowerBundle !== '' && itemLower.includes(lowerBundle))) {
+      // A (plus delimited bundle-id forms, which the source's name-only match misses, e.g. com.google.Chrome.plist)
+      const bundleHit =
+        lowerBundle !== '' &&
+        (itemLower === lowerBundle ||
+          ['.plist', '.savedstate', '.binarycookies'].some((x) => itemLower === lowerBundle + x) ||
+          itemLower.startsWith('group.' + lowerBundle))
+      if ((lowerName.length >= 3 && itemLower.includes(lowerName)) || bundleHit) {
         found.add(itemPath)
         continue
       }
@@ -140,13 +149,17 @@ export async function heuristicCandidates(
   return [...found]
 }
 
-export async function bundleIdCandidates(bundleId: string, timeout: number): Promise<string[]> {
-  const home = process.env.HOME || ''
+export async function bundleIdCandidates(
+  bundleId: string,
+  timeout: number,
+  home: string = process.env.HOME || '',
+  run: typeof runCommand = runCommand,
+): Promise<string[]> {
+  if (!isValidBundleId(bundleId)) return []
   const out = new Set<string>()
-  if (!bundleId.includes("'")) {
-    const r = await runCommand('/usr/bin/mdfind', [`kMDItemCFBundleIdentifier == '${bundleId}'`], { timeoutMs: timeout })
-    for (const line of r.stdout.split('\n')) if (line.trim() !== '') out.add(line)
-  }
+  const r = await run('/usr/bin/mdfind', [`kMDItemCFBundleIdentifier == '${bundleId}'`], { timeoutMs: timeout })
+  for (const line of r.stdout.split('\n')) if (line.trim() !== '') out.add(line)
+  const lib = join(home, 'Library')
   for (const rel of [
     `Preferences/${bundleId}.plist`,
     `Caches/${bundleId}`,
@@ -155,8 +168,8 @@ export async function bundleIdCandidates(bundleId: string, timeout: number): Pro
     `HTTPStorages/${bundleId}`,
     `Cookies/${bundleId}.binarycookies`,
   ]) {
-    const p = join(home, 'Library', rel)
-    if (existsSync(p)) out.add(p)
+    const p = join(lib, rel)
+    if (p.startsWith(lib + '/') && existsSync(p)) out.add(p)
   }
   return [...out]
 }
@@ -164,7 +177,7 @@ export async function bundleIdCandidates(bundleId: string, timeout: number): Pro
 export interface LeftoverDeps {
   home?: () => string
   listApps?: (home: string, timeoutMs: number) => Promise<{ apps: InstalledApp[]; partial: boolean }>
-  bundleIdCandidates?: (bundleId: string, timeoutMs: number) => Promise<string[]>
+  bundleIdCandidates?: (bundleId: string, timeoutMs: number, home?: string) => Promise<string[]>
   heuristicCandidates?: typeof heuristicCandidates
   du?: (path: string, timeoutMs: number) => Promise<number | null>
 }
@@ -183,15 +196,15 @@ export async function findAppLeftovers(
   const left = () => Math.max(0, deadline - Date.now())
 
   const parsed = parseAppInput(raw)
-  const { apps } = await (deps.listApps ?? listInstalledApps)(home, left())
+  const { apps, partial: appsPartial } = await (deps.listApps ?? listInstalledApps)(home, left())
   const installed =
     parsed.kind === 'name'
       ? apps.find((a) => stripApp(a.name) === stripApp(parsed.value))
       : apps.find((a) => a.bundle_id?.toLowerCase() === parsed.value.toLowerCase())
   const bundleId = installed?.bundle_id ?? (parsed.kind === 'bundle_id' ? parsed.value : null)
-  const appName = installed?.name ?? (parsed.kind === 'name' ? parsed.value : (parsed.value.split('.').pop() ?? ''))
+  const appName = installed?.name ?? (parsed.kind === 'name' ? parsed.value : '')
 
-  const byBundle = bundleId ? await (deps.bundleIdCandidates ?? bundleIdCandidates)(bundleId, left()) : []
+  const byBundle = bundleId ? await (deps.bundleIdCandidates ?? bundleIdCandidates)(bundleId, left(), home) : []
   const byName = await (deps.heuristicCandidates ?? heuristicCandidates)(appName, bundleId, home)
 
   const matches = new Map<string, 'bundle_id' | 'name'>()
@@ -214,7 +227,7 @@ export async function findAppLeftovers(
   }
 
   const du = deps.du ?? duTotal
-  let partial = false
+  let partial = appsPartial
   let next = 0
   const worker = async () => {
     while (next < entries.length) {

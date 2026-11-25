@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { bundleIdCandidates, categorize, findAppLeftovers, heuristicCandidates, parseAppInput } from '../../src/lib/leftovers.js'
+import { bundleIdCandidates, categorize, findAppLeftovers, heuristicCandidates, isValidBundleId, parseAppInput } from '../../src/lib/leftovers.js'
 import type { InstalledApp } from '../../src/lib/apps.js'
 
 let home: string
@@ -33,6 +33,7 @@ describe('parseAppInput', () => {
     expect(parseAppInput('Spotify.app')).toEqual({ kind: 'name', value: 'Spotify' })
     expect(parseAppInput('Google Chrome')).toEqual({ kind: 'name', value: 'Google Chrome' })
     expect(parseAppInput('Chrome.APP')).toEqual({ kind: 'name', value: 'Chrome' })
+    expect(parseAppInput('../../Documents/Foo.x')).toEqual({ kind: 'name', value: '../../Documents/Foo.x' })
     expect(parseAppInput('Notion 2.0')).toEqual({ kind: 'name', value: 'Notion 2.0' })
   })
 })
@@ -56,15 +57,49 @@ describe('heuristicCandidates', () => {
     expect(found.some((p) => p.includes('Firefox'))).toBe(false)
   })
 
+  it('does not prefix-match the bundle id, and skips short names', async () => {
+    touch('Library/Caches/com.google.Chrome.canary/x')
+    const found = await heuristicCandidates('Google Chrome', 'com.google.Chrome', home)
+    expect(found).not.toContain(path.join(home, 'Library/Caches/com.google.Chrome.canary'))
+    expect(found).toContain(path.join(home, 'Library/Preferences/com.google.Chrome.plist'))
+  })
+
+  it('with no name, only bundle id and strategy C apply', async () => {
+    touch('Library/Application Support/client-foo/x')
+    touch('Library/Application Support/Spotify/client-data/x')
+    const found = await heuristicCandidates('', 'com.spotify.client', home)
+    expect(found).not.toContain(path.join(home, 'Library/Application Support/client-foo'))
+    expect(found).toContain(path.join(home, 'Library/Application Support/Spotify/client-data'))
+  })
+
   it('returns nothing for an empty name and no bundle id', async () => {
     expect(await heuristicCandidates('', null, home)).toEqual([])
   })
 })
 
+describe('isValidBundleId', () => {
+  it('accepts real ids and rejects traversal and quotes', () => {
+    expect(isValidBundleId('com.google.Chrome')).toBe(true)
+    expect(isValidBundleId("com.foo'bar")).toBe(false)
+    expect(isValidBundleId('../../Documents')).toBe(false)
+    expect(isValidBundleId('a..b')).toBe(false)
+  })
+})
+
 describe('bundleIdCandidates', () => {
-  it('rejects ids containing a quote (no mdfind result) but still checks direct paths', async () => {
-    const r = await bundleIdCandidates("com.evil'x", 5000)
-    expect(Array.isArray(r)).toBe(true)
+  it('returns [] for an invalid id without running anything', async () => {
+    let called = 0
+    const run = (async () => { called++; return { stdout: '', stderr: '', exitCode: 0, timedOut: false } }) as never
+    expect(await bundleIdCandidates('../../Documents', 5000, home, run)).toEqual([])
+    expect(await bundleIdCandidates("com.evil'x", 5000, home, run)).toEqual([])
+    expect(called).toBe(0)
+  })
+
+  it('finds direct paths under the injected home', async () => {
+    const run = (async () => ({ stdout: '', stderr: '', exitCode: 0, timedOut: false })) as never
+    expect(await bundleIdCandidates('com.google.Chrome', 5000, home, run)).toContain(
+      path.join(home, 'Library/Preferences/com.google.Chrome.plist'),
+    )
   })
 })
 

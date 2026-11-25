@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { fail, type Result } from '../lib/types.js'
 import type { ToolName } from '../lib/tip.js'
 import { platformOk } from '../lib/exec.js'
+import { formatBytes } from '../lib/format.js'
 import { findAppLeftovers } from './find-app-leftovers.js'
 import { findLargeFiles } from './find-large-files.js'
 import { listApps } from './list-apps.js'
@@ -87,6 +88,10 @@ export async function runTool(def: ToolDef, input: unknown): Promise<Result<unkn
   return def.run(input)
 }
 
+const BYTES_KEY = /_?bytes$/
+const scalar = (k: string, v: unknown): string =>
+  BYTES_KEY.test(k) && typeof v === 'number' ? `${formatBytes(v)} (${v} B)` : String(v)
+
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 
 function label(o: Record<string, unknown>): string {
@@ -94,7 +99,7 @@ function label(o: Record<string, unknown>): string {
   const size = o.human ?? (typeof o.bytes === 'number' ? `${o.bytes} B` : undefined)
   const extras = Object.entries(o)
     .filter(([k, v]) => !['path', 'name', 'label', 'id', 'human', 'bytes'].includes(k) && v !== null && typeof v !== 'object')
-    .map(([k, v]) => `${k}=${String(v)}`)
+    .map(([k, v]) => `${k}=${scalar(k, v)}`)
   return [main !== undefined ? String(main) : undefined, size, extras.length ? `(${extras.join(', ')})` : undefined]
     .filter(Boolean)
     .join('  ')
@@ -110,7 +115,7 @@ function renderValue(key: string, v: unknown, indent: string, out: string[]): vo
     out.push(`${indent}${key}:`)
     for (const [k, x] of Object.entries(v)) renderValue(k, x, indent + '  ', out)
   } else {
-    out.push(`${indent}${key}: ${String(v)}`)
+    out.push(`${indent}${key}: ${scalar(key, v)}`)
   }
 }
 
@@ -123,7 +128,7 @@ export function renderResult(r: Result<unknown>): string {
     if (preview) {
       lines.push('Would move to the Trash:')
       for (const m of preview.would_move) lines.push(`  - ${m.path}  ${m.human ?? 'size unknown'}`)
-      lines.push(`Total: ${preview.total_bytes} bytes`)
+      lines.push(`Total: ${formatBytes(preview.total_bytes)} (${preview.total_bytes} B)`)
     }
     return lines.join('\n')
   }

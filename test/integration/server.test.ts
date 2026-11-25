@@ -1,3 +1,6 @@
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
@@ -50,12 +53,28 @@ describe('MCP server over stdio', () => {
     expect(r.structuredContent.ok).toBe(true)
     const text: string = r.content[0].text
     expect(text.trimEnd().split('\n').at(-1)).toBe(r.structuredContent.tip)
+    expect(text).toMatch(/ (GB|MB) \(/)
+    const totalLine = text.split('\n').find((l) => l.includes('total_bytes')) ?? ''
+    expect(totalLine).not.toMatch(/(^|[^(\d])\d{10,}/)
   }, 90_000)
 
   it('guard refusals are data, not protocol errors', async () => {
     const r: any = await client.callTool({ name: 'scan_folder', arguments: { path: 'Downloads' } })
     expect(r.structuredContent.code).toBe('PATH_DENIED')
     expect(r.isError).toBeFalsy()
+  })
+
+  it('renders NEEDS_CONFIRM preview as data', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'dissectmac-mcp-'))
+    const file = path.join(dir, 'x.bin')
+    writeFileSync(file, Buffer.alloc(2048))
+    const r: any = await client.callTool({ name: 'move_to_trash', arguments: { paths: [file] } })
+    expect(r.structuredContent.code).toBe('NEEDS_CONFIRM')
+    expect(r.isError).toBeFalsy()
+    const text: string = r.content[0].text
+    expect(text).toContain(file)
+    expect(text).toMatch(/Total: [\d.]+ (KB|MB|B)/)
+    expect(text).toContain('confirm: true')
   })
 
   it('rejects invalid arguments with isError', async () => {

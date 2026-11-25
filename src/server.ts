@@ -5,7 +5,7 @@ import { z } from 'zod'
 import { freeUpSpacePrompt } from './prompts/free-up-space.js'
 import { TOOL_DEFS, renderResult, runTool } from './tools/index.js'
 
-function version(): string {
+export function version(): string {
   try {
     return JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version
   } catch {

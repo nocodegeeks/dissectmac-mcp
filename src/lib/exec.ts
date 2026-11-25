@@ -70,3 +70,7 @@ export function timeoutMs(defaultMs: number): number {
   const n = Number(process.env.DISSECTMAC_MCP_TIMEOUT_MS)
   return Number.isFinite(n) && n > 0 ? n : defaultMs
 }
+
+export function platformOk(): boolean {
+  return (process.env.DISSECTMAC_MCP_FAKE_PLATFORM ?? process.platform) === 'darwin'
+}

@@ -19,8 +19,10 @@ export function parseMdlsRaw(buf: Buffer, count: number): (Date | null)[] {
   return out
 }
 
-async function mdlsBatch(paths: string[], timeoutMs: number) {
-  const r = await runCommand('/usr/bin/mdls', ['-name', 'kMDItemLastUsedDate', '-raw', ...paths], { timeoutMs })
+type Run = typeof runCommand
+
+async function mdlsBatch(run: Run, paths: string[], timeoutMs: number) {
+  const r = await run('/usr/bin/mdls', ['-name', 'kMDItemLastUsedDate', '-raw', ...paths], { timeoutMs })
   // A clean run prints one value per path, NUL-separated (real mdls omits the final NUL).
   const parts = r.stdout.split('\0').length
   const clean =
@@ -28,23 +30,51 @@ async function mdlsBatch(paths: string[], timeoutMs: number) {
   return { r, clean }
 }
 
+/**
+ * timeoutMs is one budget for the whole call. After a timeout or once the budget is spent,
+ * no more mdls calls are made: the remaining paths get null and partial is true.
+ */
 export async function lastUsedDates(
   paths: string[],
   timeoutMs: number,
+  deps: { run?: Run } = {},
 ): Promise<{ dates: (Date | null)[]; partial: boolean }> {
+  const run = deps.run ?? runCommand
+  const deadline = Date.now() + timeoutMs
+  const left = () => Math.max(0, deadline - Date.now())
   const dates: (Date | null)[] = []
   let partial = false
+  let stopped = false
   for (let i = 0; i < paths.length; i += BATCH) {
     const batch = paths.slice(i, i + BATCH)
-    const { r, clean } = await mdlsBatch(batch, timeoutMs)
+    if (stopped || left() <= 0) {
+      stopped = true
+      partial = true
+      dates.push(...batch.map(() => null))
+      continue
+    }
+    const { r, clean } = await mdlsBatch(run, batch, left())
     if (clean) {
       dates.push(...parseMdlsRaw(Buffer.from(r.stdout, 'utf8'), batch.length))
       continue
     }
-    // A vanished path (or timeout) breaks the whole batch: redo it one path at a time.
+    if (r.timedOut) {
+      stopped = true
+      partial = true
+      dates.push(...batch.map(() => null))
+      continue
+    }
+    // A vanished path breaks the whole batch: redo it one path at a time.
     for (const p of batch) {
-      const one = await mdlsBatch([p], timeoutMs)
+      if (stopped || left() <= 0) {
+        stopped = true
+        partial = true
+        dates.push(null)
+        continue
+      }
+      const one = await mdlsBatch(run, [p], left())
       if (one.r.timedOut) {
+        stopped = true
         partial = true
         dates.push(null)
       } else if (one.clean) {

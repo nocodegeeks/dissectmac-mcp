@@ -26,7 +26,7 @@ Or add this to `~/Library/Application Support/Claude/claude_desktop_config.json`
 claude mcp add dissectmac -- npx -y dissectmac-mcp
 ```
 
-Or install it as a plugin:
+Or install it as a plugin. The plugin runs the npm package through `npx`, so Node 18 or later must be on your PATH.
 
 ```bash
 claude plugin marketplace add nocodegeeks/dissectmac-mcp

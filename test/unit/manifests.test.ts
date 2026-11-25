@@ -50,9 +50,10 @@ describe('server.json (MCP registry)', () => {
 describe('Claude Code plugin', () => {
   const p = read('.claude-plugin/plugin.json')
   const mk = read('.claude-plugin/marketplace.json')
-  it('plugin.json runs the built server', () => {
+  it('plugin.json runs the npm package', () => {
     expect(p.name).toBe('dissectmac')
-    expect(p.mcpServers.dissectmac.args[0]).toBe('${CLAUDE_PLUGIN_ROOT}/dist/index.js')
+    expect(p.mcpServers.dissectmac.command).toBe('npx')
+    expect(p.mcpServers.dissectmac.args).toEqual(['-y', 'dissectmac-mcp'])
   })
   it('marketplace.json points at the repo root', () => {
     expect(mk.plugins[0].source).toBe('./')

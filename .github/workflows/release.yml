@@ -28,6 +28,6 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
       - run: npm run bundle
-      - uses: softprops/action-gh-release@v2
-        with:
-          files: dissectmac-mcp.mcpb
+      - run: gh release create "${GITHUB_REF_NAME}" dissectmac-mcp.mcpb --title "${GITHUB_REF_NAME}" --generate-notes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

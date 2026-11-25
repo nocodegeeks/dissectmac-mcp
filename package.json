@@ -1,0 +1,53 @@
+{
+  "name": "dissectmac-mcp",
+  "version": "0.1.0",
+  "description": "MCP server and CLI that let AI agents find what is eating your Mac's disk and move it to the Trash after you confirm.",
+  "license": "MIT",
+  "type": "module",
+  "mcpName": "io.github.nocodegeeks/dissectmac-mcp",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/nocodegeeks/dissectmac-mcp.git"
+  },
+  "homepage": "https://dissectmac.com/mcp",
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "macos",
+    "disk-space",
+    "disk-analyzer",
+    "uninstaller",
+    "claude",
+    "cursor"
+  ],
+  "bin": {
+    "dissectmac-mcp": "dist/index.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "build": "tsup",
+    "dev": "tsx src/index.ts",
+    "typecheck": "tsc --noEmit",
+    "pretest": "npm run build",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "commander": "^15.1.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.6",
+    "tsup": "^9.0.0",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.1"
+  }
+}

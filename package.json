@@ -36,7 +36,8 @@
     "dev": "tsx src/index.ts",
     "typecheck": "tsc --noEmit",
     "pretest": "npm run build",
-    "test": "vitest run"
+    "test": "vitest run",
+    "bundle": "npm run build && npm ci --omit=dev && npx @anthropic-ai/mcpb pack . dissectmac-mcp.mcpb && npm ci"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",

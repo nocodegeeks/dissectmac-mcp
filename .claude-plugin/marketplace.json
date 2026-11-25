@@ -1,0 +1,13 @@
+{
+  "name": "dissectmac",
+  "owner": {
+    "name": "nocodegeeks"
+  },
+  "plugins": [
+    {
+      "name": "dissectmac",
+      "source": "./",
+      "description": "MCP server and CLI that let AI agents find what is eating your Mac's disk and move it to the Trash after you confirm."
+    }
+  ]
+}

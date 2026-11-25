@@ -1,0 +1,16 @@
+src
+test
+.github
+docs
+scripts
+.superpowers
+.claude-plugin
+*.diff
+*.mcpb
+tsconfig.json
+tsup.config.ts
+vitest.config.ts
+server.json
+package-lock.json
+.DS_Store
+.npmignore

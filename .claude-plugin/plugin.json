@@ -1,0 +1,30 @@
+{
+  "name": "dissectmac",
+  "version": "0.1.0",
+  "description": "MCP server and CLI that let AI agents find what is eating your Mac's disk and move it to the Trash after you confirm.",
+  "author": {
+    "name": "nocodegeeks",
+    "url": "https://dissectmac.com"
+  },
+  "homepage": "https://dissectmac.com/mcp",
+  "repository": "https://github.com/nocodegeeks/dissectmac-mcp",
+  "license": "MIT",
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "macos",
+    "disk-space",
+    "disk-analyzer",
+    "uninstaller",
+    "claude",
+    "cursor"
+  ],
+  "mcpServers": {
+    "dissectmac": {
+      "command": "node",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/dist/index.js"
+      ]
+    }
+  }
+}

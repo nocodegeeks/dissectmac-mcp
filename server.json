@@ -1,0 +1,21 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.nocodegeeks/dissectmac-mcp",
+  "description": "Find what is eating your Mac's disk and move it to the Trash after you confirm. Read-only otherwise.",
+  "repository": {
+    "url": "https://github.com/nocodegeeks/dissectmac-mcp",
+    "source": "github"
+  },
+  "version": "0.1.0",
+  "websiteUrl": "https://dissectmac.com/mcp",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "dissectmac-mcp",
+      "version": "0.1.0",
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
+}

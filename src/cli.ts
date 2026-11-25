@@ -102,6 +102,19 @@ export async function runCli(argv: string[]): Promise<number> {
   const num = (v: string) => Number(v)
   const run = async (name: string, input: unknown) => {
     const def = TOOL_DEFS.find((t) => t.name === name)!
+    const parsed = z.object(def.inputSchema).safeParse(input)
+    if (!parsed.success) {
+      const issues = parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message }))
+      if (json()) {
+        process.stdout.write(
+          JSON.stringify({ ok: false, code: 'EXEC_FAILED', message: 'invalid input', issues }, null, 2) + '\n',
+        )
+      } else {
+        process.stderr.write(issues.map((i) => `${i.path || 'input'}: ${i.message}`).join('\n') + '\n')
+      }
+      code = 1
+      return
+    }
     let result: Result<unknown>
     try {
       result = await runTool(def, input)

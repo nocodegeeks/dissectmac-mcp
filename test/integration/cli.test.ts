@@ -82,4 +82,13 @@ describe('CLI', () => {
     expect(r.exitCode).toBe(1)
     expect(r.stderr).toMatch(/unknown command/i)
   })
+
+  it('rejects invalid numeric options with exit 1', async () => {
+    const a = await cli(['scan', tmp, '--min', 'abc', '--json'])
+    expect(a.exitCode).toBe(1)
+    expect(JSON.parse(a.stdout).code).toBe('EXEC_FAILED')
+    expect((await cli(['scan', tmp, '--depth', '0', '--json'])).exitCode).toBe(1)
+    expect((await cli(['large', tmp, '--limit', '1.5', '--json'])).exitCode).toBe(1)
+    expect((await cli(['scan', tmp, '--min', '1', '--json'])).exitCode).toBe(0)
+  })
 })

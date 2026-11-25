@@ -1,0 +1,5 @@
+4	/Users/t/Downloads/Ünïcode
+12	/x
+2048	/Users/t/Library/Application Support
+7	/Users/t/odd	name/file
+9000	/Users/t

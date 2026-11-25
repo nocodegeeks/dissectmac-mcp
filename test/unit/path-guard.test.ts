@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterAll, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -23,8 +23,6 @@ const TRASH_ALLOW = [
   '~/Library/Caches/com.foo',
   '/Applications/Foo.app',
   '/Volumes/Backup/old',
-  '~/Documents/old.pdf',
-  '~/Library/Application Support/Foo',
 ]
 const TRASH_DENY_EXTRA = [
   '~',
@@ -42,8 +40,6 @@ const TRASH_DENY_EXTRA = [
   '/Applications',
   '/Volumes/Backup',
   '/private/var/folders/xx',
-  '~/Documents',
-  '~/Library/Application Support',
   '/Volumes/Macintosh HD/System/Library/nope',
   '/Volumes/Macintosh HD/Users/tester/Library/Keychains/nope',
   '/Volumes/Macintosh HD/private/var/root/x',
@@ -138,5 +134,27 @@ describe('hardening', () => {
   })
   it('expands ~ against the home argument, not process.env.HOME', () => {
     expect(resolveUserPath('~/x', '/Users/fake')).toBe('/Users/fake/x')
+  })
+})
+
+describe('direct-child protection (directories only)', () => {
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pg-home-')))
+  fs.mkdirSync(path.join(home, 'Documents'))
+  fs.mkdirSync(path.join(home, 'Library', 'Application Support'), { recursive: true })
+  fs.writeFileSync(path.join(home, 'big.iso'), 'x')
+  fs.writeFileSync(path.join(home, '.zshrc'), 'x')
+  afterAll(() => fs.rmSync(home, { recursive: true, force: true }))
+
+  it('denies whole directories directly under home and ~/Library', () => {
+    expect(checkTrashPath('~/Documents', home).allowed).toBe(false)
+    expect(checkTrashPath('~/Library/Application Support', home).allowed).toBe(false)
+  })
+  it('allows regular files directly under home', () => {
+    expect(checkTrashPath('~/big.iso', home).allowed).toBe(true)
+    expect(checkTrashPath('~/.zshrc', home).allowed).toBe(true)
+  })
+  it('allows contents of those directories', () => {
+    expect(checkTrashPath('~/Documents/old.pdf', home).allowed).toBe(true)
+    expect(checkTrashPath('~/Library/Application Support/Foo', home).allowed).toBe(true)
   })
 })

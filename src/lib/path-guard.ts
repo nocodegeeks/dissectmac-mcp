@@ -108,6 +108,14 @@ function inAllowList(p: string, home: string): boolean {
   return SCAN_ALLOW_ROOTS(home).some((r) => isWithin(p, r))
 }
 
+function isDirectory(p: string): boolean {
+  try {
+    return fs.lstatSync(p).isDirectory()
+  } catch {
+    return false
+  }
+}
+
 function deny(resolved: string, reason: string): GuardVerdict {
   return { allowed: false, resolved, reason }
 }
@@ -144,13 +152,13 @@ export function checkTrashPath(input: string, home?: string): GuardVerdict {
   const tmp = userTempRoot()
   const protectedExact = [
     ...SCAN_ALLOW_ROOTS(h),
+    `${h}/Library`,
     ...(tmp ? ['T', 'C', '0'].map((d) => `${tmp}/${d}`) : []),
   ]
   const parent = path.dirname(lower)
   const isWholeFolder =
     protectedExact.some((r) => lower === r.toLowerCase()) ||
-    parent === h.toLowerCase() || // direct child of $HOME: ~/Documents, ~/Downloads, ...
-    parent === `${h}/Library`.toLowerCase() || // direct child of ~/Library
+    ((parent === h.toLowerCase() || parent === `${h}/Library`.toLowerCase()) && isDirectory(resolved)) ||
     volumeDepth(resolved) === 1 // /Volumes/<name> mount point
   if (isWholeFolder) {
     return deny(resolved, 'Refusing to trash a whole top-level folder; trash something inside it instead')

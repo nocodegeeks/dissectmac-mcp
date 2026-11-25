@@ -1,3 +1,5 @@
+import { lstatSync } from 'node:fs'
+import { resolve, sep } from 'node:path'
 import { runCommand, countPermissionDenials } from './exec.js'
 
 export interface DuEntry {
@@ -26,10 +28,28 @@ export async function runDu(
   timeoutMs: number,
 ): Promise<{ entries: DuEntry[]; partial: boolean; skipped: number }> {
   const r = await runCommand('/usr/bin/du', ['-k', '-x', '-d', String(depth), root], { timeoutMs })
+  // A filename containing a newline can forge extra "<kb>\t<path>" lines; keep only
+  // entries that exist on disk and sit at or under the scanned root.
+  const base = resolve(root)
+  const prefix = base.endsWith(sep) ? base : base + sep
+  let dropped = 0
+  const entries = parseDuOutput(r.stdout).filter((e) => {
+    const p = resolve(e.path)
+    let ok = p === base || p.startsWith(prefix)
+    if (ok) {
+      try {
+        lstatSync(e.path)
+      } catch {
+        ok = false
+      }
+    }
+    if (!ok) dropped++
+    return ok
+  })
   return {
-    entries: parseDuOutput(r.stdout),
+    entries,
     partial: r.timedOut,
-    skipped: countPermissionDenials(r.stderr),
+    skipped: countPermissionDenials(r.stderr) + dropped,
   }
 }
 

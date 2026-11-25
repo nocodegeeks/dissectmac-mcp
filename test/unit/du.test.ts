@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { readFileSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { readFileSync, mkdtempSync, writeFileSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { parseDuOutput, runDu, duTotal } from '../../src/lib/du.js'
@@ -25,6 +25,24 @@ describe('parseDuOutput', () => {
 })
 
 describe('runDu / duTotal', () => {
+  it('drops entries forged by a newline in a filename', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'du-'))
+    const forged = '/Users/x/Downloads/evil'
+    const fakeName = 'a\n123\t' + forged.replaceAll('/', '_')
+    const sub = join(dir, 'sub')
+    mkdirSync(sub)
+    const odd = join(sub, fakeName)
+    mkdirSync(odd)
+    writeFileSync(join(odd, 'f'), Buffer.alloc(8 * 1024))
+    const r = await runDu(dir, 2, 10_000)
+    const paths = r.entries.map((e) => e.path)
+    expect(paths).not.toContain(forged)
+    expect(paths).not.toContain(forged.replaceAll('/', '_'))
+    expect(paths).toContain(sub)
+    expect(paths).toContain(dir)
+    expect(r.skipped).toBeGreaterThanOrEqual(1)
+  })
+
   it('runs the real du', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'du-'))
     writeFileSync(join(dir, 'f'), Buffer.alloc(100 * 1024))

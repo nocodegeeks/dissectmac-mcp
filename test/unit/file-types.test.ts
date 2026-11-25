@@ -12,6 +12,8 @@ describe('fileTypeOf', () => {
     ['d.pdf', 'document'],
     ['c.swift', 'code'],
     ['Foo.app', 'app'],
+    ['index.ts', 'code'],
+    ['clip.m2ts', 'video'],
     ['.gitignore', 'other'],
   ])('%s -> %s', (n, t) => expect(fileTypeOf(n)).toBe(t))
 })

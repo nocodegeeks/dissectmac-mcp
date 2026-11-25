@@ -13,7 +13,7 @@ export type FileType =
 // 'developer' list is 'code' here and its disk-image extensions are split out of 'archive'.
 // 'audio' and 'app' have no counterpart in the app's map and are added for the CLI.
 const EXTENSIONS: Record<Exclude<FileType, 'other'>, string[]> = {
-  video: ['mp4', 'mkv', 'avi', 'mov', 'wmv', 'flv', 'webm', 'm4v', 'mpg', 'mpeg', 'm2ts', 'mts', 'vob', 'ts', '3gp', '3g2', 'f4v', 'ogv', 'divx', 'xvid', 'rm', 'rmvb', 'asf', 'dv', 'mxf', 'r3d', 'prores', 'braw', 'cine', 'arri'],
+  video: ['mp4', 'mkv', 'avi', 'mov', 'wmv', 'flv', 'webm', 'm4v', 'mpg', 'mpeg', 'm2ts', 'mts', 'vob', '3gp', '3g2', 'f4v', 'ogv', 'divx', 'xvid', 'rm', 'rmvb', 'asf', 'dv', 'mxf', 'r3d', 'prores', 'braw', 'cine', 'arri'],
   image: ['jpg', 'jpeg', 'png', 'gif', 'bmp', 'svg', 'webp', 'ico', 'tiff', 'tif', 'heic', 'heif', 'avif', 'jxl', 'raw', 'cr2', 'cr3', 'nef', 'arw', 'orf', 'dng', 'rw2', 'pef', 'srw', 'raf', 'erf', 'mrw', 'dcr', 'x3f', 'psd', 'psb', 'ai', 'eps', 'xcf', 'kra', 'cdr', 'indd', 'indt', 'sketch', 'fig', 'xd', 'exr', 'hdr', 'dpx', 'cin'],
   audio: ['mp3', 'm4a', 'aac', 'wav', 'flac', 'aiff', 'aif', 'ogg', 'opus', 'wma', 'caf'],
   document: ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'txt', 'md', 'rtf', 'odt', 'ods', 'odp', 'odg', 'pages', 'numbers', 'keynote', 'key', 'epub', 'mobi', 'azw', 'azw3', 'fb2', 'djvu', 'cbz', 'csv', 'tsv', 'ics', 'vcf', 'eml', 'msg', 'tex', 'latex', 'bib', 'sty', 'org', 'rst', 'asciidoc', 'adoc'],

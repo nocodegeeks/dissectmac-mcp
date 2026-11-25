@@ -56,7 +56,12 @@ export async function resolveDirectory(input: string): Promise<{ root: string } 
   return { root: verdict.resolved }
 }
 
-export async function scanFolder(input: ScanFolderInput): Promise<Result<ScanFolderData>> {
+export interface ScanFolderDeps {
+  du?: typeof runDu
+  find?: typeof runFindLargeFiles
+}
+
+export async function scanFolder(input: ScanFolderInput, deps: ScanFolderDeps = {}): Promise<Result<ScanFolderData>> {
   const depth = Math.min(4, Math.max(1, Math.trunc(input.depth ?? 2)))
   const minMb = input.min_size_mb ?? 50
   const limit = input.limit ?? 40
@@ -66,18 +71,17 @@ export async function scanFolder(input: ScanFolderInput): Promise<Result<ScanFol
   const { root } = resolved
 
   const budget = timeoutMs(SCAN_TIMEOUT_MS)
-  const du = await runDu(root, depth, budget)
-  const found = await runFindLargeFiles(root, minMb, budget)
+  const du = await (deps.du ?? runDu)(root, depth, budget)
+  const found = await (deps.find ?? runFindLargeFiles)(root, minMb, budget)
 
   const rootEntry = du.entries.find((e) => path.resolve(e.path) === root)
-  if (!rootEntry && du.partial) {
+  if (du.partial && du.entries.length === 0) {
     return fail('TIMEOUT', 'The scan timed out before any size was measured', 'Try a smaller folder or a lower depth')
   }
 
-  const fileSet = new Set(found.paths)
   const minBytes = minMb * MB
   const folders = du.entries
-    .filter((e) => path.resolve(e.path) !== root && !fileSet.has(e.path) && e.bytes >= minBytes)
+    .filter((e) => path.resolve(e.path) !== root && e.bytes >= minBytes)
     .sort((a, b) => b.bytes - a.bytes)
     .slice(0, limit)
     .map((e) => toScanEntry(e.path, e.bytes, 'folder'))
@@ -97,8 +101,13 @@ export async function scanFolder(input: ScanFolderInput): Promise<Result<ScanFol
     .slice(0, limit)
     .map((f) => toScanEntry(f.p, f.bytes, 'file'))
 
+  // du prints the root line last, so a timeout can leave children but no root: sum the depth-1 children.
+  const totalBytes =
+    rootEntry?.bytes ??
+    du.entries.filter((e) => path.dirname(path.resolve(e.path)) === root).reduce((n, e) => n + e.bytes, 0)
+
   return ok(
-    { root, total_bytes: rootEntry?.bytes ?? 0, folders, files },
+    { root, total_bytes: totalBytes, folders, files },
     { partial: du.partial || found.partial, skipped: du.skipped + found.skipped, tip: buildTip('scan_folder') },
   )
 }

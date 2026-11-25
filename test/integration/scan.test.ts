@@ -46,6 +46,29 @@ describe('scanFolder', () => {
     expect(r.data.files.some((f) => f.path.endsWith('c.txt'))).toBe(false)
   })
 
+  it('survives a 1 ms budget: TIMEOUT or a partial result', async () => {
+    const prev = process.env.DISSECTMAC_MCP_TIMEOUT_MS
+    process.env.DISSECTMAC_MCP_TIMEOUT_MS = '1'
+    try {
+      const r = await scanFolder({ path: tmp, min_size_mb: 1 })
+      expect((!r.ok && r.code === 'TIMEOUT') || (r.ok && r.partial)).toBe(true)
+    } finally {
+      if (prev === undefined) delete process.env.DISSECTMAC_MCP_TIMEOUT_MS
+      else process.env.DISSECTMAC_MCP_TIMEOUT_MS = prev
+    }
+  })
+
+  it('keeps partial du children when the root line is missing', async () => {
+    const du = async () => ({ entries: [{ path: tmp + '/a', bytes: 2048 }], partial: true, skipped: 0 })
+    const find = async () => ({ paths: [], partial: false, skipped: 0 })
+    const r = await scanFolder({ path: tmp, min_size_mb: 0 }, { du, find })
+    expect(r.ok).toBe(true)
+    if (!r.ok) return
+    expect(r.partial).toBe(true)
+    expect(r.data.total_bytes).toBe(2048)
+    expect(r.data.folders[0]!.path.endsWith('/a')).toBe(true)
+  })
+
   it('denies relative paths', async () => {
     const r = await scanFolder({ path: 'Downloads' })
     expect(r.ok).toBe(false)
@@ -81,6 +104,40 @@ describe('findLargeFiles', () => {
     const r = await findLargeFiles({ path: tmp, min_size_mb: 1, older_than_days: 1 })
     expect(r.ok).toBe(true)
     if (r.ok) expect(r.data.files).toEqual([])
+  })
+
+  it('skips ~/Library when scanning home, but not when scanning inside it', async () => {
+    const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dmcp-home-')))
+    const prev = process.env.HOME
+    try {
+      for (const rel of ['Library/big.bin', 'Docs/big.bin']) {
+        fs.mkdirSync(path.join(home, path.dirname(rel)), { recursive: true })
+        fs.writeFileSync(path.join(home, rel), Buffer.alloc(2 * MB, 1))
+      }
+      process.env.HOME = home
+      const h = await findLargeFiles({ path: '~', min_size_mb: 1 })
+      expect(h.ok && h.data.files.map((f) => f.path)).toEqual([path.join(home, 'Docs/big.bin')])
+      const l = await findLargeFiles({ path: '~/Library', min_size_mb: 1 })
+      expect(l.ok && l.data.files.map((f) => f.path)).toEqual([path.join(home, 'Library/big.bin')])
+    } finally {
+      process.env.HOME = prev
+      fs.rmSync(home, { recursive: true, force: true })
+    }
+  })
+
+  it('applies older_than_days before the limit', async () => {
+    const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dmcp-age-')))
+    try {
+      fs.writeFileSync(path.join(dir, 'new-big.bin'), Buffer.alloc(4 * MB, 1))
+      const old = path.join(dir, 'old.bin')
+      fs.writeFileSync(old, Buffer.alloc(2 * MB, 1))
+      const t = new Date(Date.now() - 400 * 86_400_000)
+      fs.utimesSync(old, t, t)
+      const r = await findLargeFiles({ path: dir, min_size_mb: 1, older_than_days: 365, limit: 1 })
+      expect(r.ok && r.data.files.map((f) => f.path)).toEqual([old])
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
   })
 
   it('denies relative paths and reports NOT_FOUND', async () => {

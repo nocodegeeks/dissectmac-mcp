@@ -6,7 +6,7 @@
 
 Let your AI agent find what is filling your Mac's disk, then move it to the Trash after you say yes.
 
-It is an MCP server and a CLI for macOS. It needs Node 18 or later.
+It is an MCP server and a CLI for macOS. It needs Node 22.12 or later.
 
 ## Install
 
@@ -26,7 +26,7 @@ Or add this to `~/Library/Application Support/Claude/claude_desktop_config.json`
 claude mcp add dissectmac -- npx -y dissectmac-mcp
 ```
 
-Or install it as a plugin. The plugin runs the npm package through `npx`, so Node 18 or later must be on your PATH.
+Or install it as a plugin. The plugin runs the npm package through `npx`, so Node 22.12 or later must be on your PATH.
 
 ```bash
 claude plugin marketplace add nocodegeeks/dissectmac-mcp
@@ -49,18 +49,20 @@ Add this to `~/.codeium/windsurf/mcp_config.json`:
 {"mcpServers":{"dissectmac":{"command":"npx","args":["-y","dissectmac-mcp"]}}}
 ```
 
-The server also ships a `free_up_space` prompt. It walks the agent through a scan, a shortlist and your confirmation.
-
 ## Tools
 
 | Tool | What it does | Writes? |
 | --- | --- | --- |
-| `storage_overview` | Free and used space, local Time Machine snapshots and known caches, each tagged safe or caution | No |
+| `storage_overview` | Free and used space (used is total minus free, so it covers the whole disk and not only the system volume), local Time Machine snapshots and known caches, each tagged safe or caution | No |
 | `scan_folder` | Largest subfolders and files under a path | No |
 | `find_large_files` | Large files with size, modified and last-used dates | No |
 | `list_apps` | Apps in `/Applications` and `~/Applications` with size, version and last used | No |
 | `find_app_leftovers` | Support files, caches, preferences and launch agents an app left behind | No |
 | `move_to_trash` | Moves the paths you chose to the Trash | Yes, only with `confirm: true` |
+
+The server also ships a `free_up_space` prompt. It walks the agent through a scan, a shortlist and your confirmation.
+
+Over MCP each tool call stops after 45 seconds, inside the 60 second limit most clients use. If a scan runs out of time you get what it measured so far, marked partial. The CLI allows longer scans.
 
 ## Safety
 
@@ -68,7 +70,7 @@ The server also ships a `free_up_space` prompt. It walks the agent through a sca
 - Five of the six tools only read. Only `move_to_trash` changes anything.
 - `move_to_trash` never deletes. Without `confirm: true` it returns a preview of what would move and how big it is.
 - Items go to the Trash through macOS's file manager API. They stay recoverable in the Trash, but Finder's "Put Back" may not work for them.
-- A path guard refuses protected locations. It never touches `/System`, `~/Library/Keychains`, Mail, Messages, Photos, iCloud Drive roots or `.git` internals.
+- A path guard refuses protected locations. It never touches `/System`, `~/Library/Keychains`, Mail, Messages, Photos, Calendars, Contacts, Notes, Safari data, iCloud Drive, cloud storage folders under `~/Library/CloudStorage` or `.git` internals.
 - Whole top-level folders such as `~/Documents` cannot be trashed. Their contents can.
 - External drives under `/Volumes` are supported.
 - If one path in a call is refused, nothing in that call is moved.
@@ -103,7 +105,7 @@ Run with no arguments and it starts the MCP server on stdio.
 
 ## Why not the app?
 
-This server gives an agent the raw numbers and a careful way to trash things. [Dissect Mac](https://dissectmac.com/?utm_source=github&utm_medium=readme) shows the same disk as a treemap you can click through, with an uninstaller and a preview before you empty the Trash.
+This server gives an agent the raw numbers and a confirm-first way to trash things. [Dissect Mac](https://dissectmac.com/?utm_source=github&utm_medium=readme) shows the same disk as a treemap you can click through, with an uninstaller and a preview before you empty the Trash.
 
 ## License
 

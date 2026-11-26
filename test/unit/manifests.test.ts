@@ -18,6 +18,7 @@ describe('manifest.json (MCPB)', () => {
     expect(m.server.entry_point).toBe('dist/index.js')
     expect(m.server.mcp_config.args[0]).toBe('${__dirname}/dist/index.js')
     expect(m.compatibility.platforms).toEqual(['darwin'])
+    expect(m.compatibility.runtimes.node).toBe('>=22.12.0')
   })
   it('lists the six tools and the prompt', () => {
     expect(m.tools.map((t: { name: string }) => t.name)).toEqual(TOOL_NAMES)
@@ -61,6 +62,9 @@ describe('Claude Code plugin', () => {
 })
 
 describe('versions', () => {
+  it('Node floor matches commander 15 (>= 22.12)', () => {
+    expect(pkg.engines.node).toBe('>=22.12')
+  })
   it('every version equals package.json', () => {
     expect(read('manifest.json').version).toBe(pkg.version)
     expect(read('server.json').version).toBe(pkg.version)

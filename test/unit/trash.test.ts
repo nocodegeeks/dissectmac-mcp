@@ -72,6 +72,19 @@ describe('trashPaths', () => {
     expect(JXA_TRASH).not.toContain('Finder')
   })
 
+  it('passes a path with spaces, quotes and non-ASCII to osascript byte for byte', async () => {
+    const p = file('my "odd" it\'s Ünïcødé 日本 file.txt')
+    const { run, calls } = fakeTrash(trashDir)
+    const r = await trashPaths([p], 5000, { run })
+    expect(r).toEqual({ moved: [p], failed: [] })
+    expect(calls).toHaveLength(1)
+    const sent = calls[0].args.slice(4)
+    expect(sent).toHaveLength(1)
+    expect(Buffer.from(sent[0], 'utf8').equals(Buffer.from(p, 'utf8'))).toBe(true)
+    expect(sent[0]).toContain('"odd"')
+    expect(sent[0]).toContain("it's")
+  })
+
   it('splits more than 50 paths into batches of at most 50', async () => {
     const many = Array.from({ length: 51 }, (_, i) => file(`f${i}`))
     const { run, calls } = fakeTrash(trashDir)

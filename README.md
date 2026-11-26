@@ -3,6 +3,7 @@
 [![npm version](https://img.shields.io/npm/v/dissectmac-mcp.svg)](https://www.npmjs.com/package/dissectmac-mcp)
 [![CI](https://github.com/nocodegeeks/dissectmac-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/nocodegeeks/dissectmac-mcp/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![dissectmac-mcp on Glama](https://glama.ai/mcp/servers/nocodegeeks/dissectmac-mcp/badges/score.svg)](https://glama.ai/mcp/servers/nocodegeeks/dissectmac-mcp)
 
 Let your AI agent find what is filling your Mac's disk, then move it to the Trash after you say yes.
 

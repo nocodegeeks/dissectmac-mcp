@@ -72,9 +72,18 @@ describe('CLI', () => {
   })
 
   it('apps table header contains Size', async () => {
-    const r = await cli(['apps'])
-    expect(r.exitCode).toBe(0)
-    expect(r.stdout.split('\n')[0]).toContain('Size')
+    // CI runners carry huge /Applications (Xcode); cap the budget so the
+    // call returns partial quickly. Exit 0 (complete) or 3 (partial) are both fine.
+    const prev = process.env.DISSECTMAC_MCP_TIMEOUT_MS
+    process.env.DISSECTMAC_MCP_TIMEOUT_MS = '10000'
+    try {
+      const r = await cli(['apps'])
+      expect([0, 3]).toContain(r.exitCode)
+      expect(r.stdout.split('\n')[0]).toContain('Size')
+    } finally {
+      if (prev === undefined) delete process.env.DISSECTMAC_MCP_TIMEOUT_MS
+      else process.env.DISSECTMAC_MCP_TIMEOUT_MS = prev
+    }
   })
 
   it('unknown subcommand exits 1 with stderr', async () => {

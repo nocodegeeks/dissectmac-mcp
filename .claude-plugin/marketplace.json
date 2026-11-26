@@ -9,5 +9,6 @@
       "source": "./",
       "description": "MCP server and CLI that let AI agents find what is eating your Mac's disk and move it to the Trash after you confirm."
     }
-  ]
+  ],
+  "description": "Dissect Mac MCP server: find what is eating your Mac disk and move it to the Trash after you confirm."
 }

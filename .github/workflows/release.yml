@@ -37,10 +37,14 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
       - run: npm run bundle
-      - name: Create the GitHub release, or attach the bundle if it already exists
+      - name: Create the GitHub release, or attach the bundle only if it is missing
         run: |
           if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
-            gh release upload "${GITHUB_REF_NAME}" dissectmac-mcp.mcpb --clobber
+            if gh release view "${GITHUB_REF_NAME}" --json assets -q '.assets[].name' | grep -qx 'dissectmac-mcp.mcpb'; then
+              echo "release ${GITHUB_REF_NAME} already has dissectmac-mcp.mcpb; leaving it untouched"
+            else
+              gh release upload "${GITHUB_REF_NAME}" dissectmac-mcp.mcpb
+            fi
           else
             gh release create "${GITHUB_REF_NAME}" dissectmac-mcp.mcpb --title "${GITHUB_REF_NAME}" --generate-notes
           fi

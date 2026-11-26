@@ -77,6 +77,29 @@ describe('checkScanPath', () => {
   })
 })
 
+describe('checkTrashPath personal-data denies', () => {
+  it.each([
+    '~/Library/Calendars',
+    '~/Library/Calendars/Calendar Cache',
+    '~/Library/Application Support/AddressBook',
+    '~/Library/Application Support/AddressBook/Sources/x.abcddb',
+    '~/Library/Group Containers/group.com.apple.notes',
+    '~/Library/Group Containers/group.com.apple.notes/NoteStore.sqlite',
+    '~/Library/Safari',
+    '~/Library/Safari/History.db',
+    '~/Library/CloudStorage',
+    '~/Library/CloudStorage/GoogleDrive-me@example.com/My Drive/file.pdf',
+    '~/Library/CloudStorage/Dropbox/x',
+  ])('denies %s', (p) => {
+    const v = checkTrashPath(p, HOME)
+    expect(v.allowed).toBe(false)
+    expect(v.reason).toBeTruthy()
+  })
+  it('still allows ~/Library/Caches/com.foo', () => {
+    expect(checkTrashPath('~/Library/Caches/com.foo', HOME).allowed).toBe(true)
+  })
+})
+
 describe('checkTrashPath', () => {
   it.each(TRASH_ALLOW)('allows %s', (p) => {
     expect(checkTrashPath(p, HOME).allowed).toBe(true)

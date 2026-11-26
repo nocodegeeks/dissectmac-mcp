@@ -41,6 +41,11 @@ export const TRASH_DENY = (home: string): string[] => [
   `${home}/Library/Messages`,
   `${home}/Library/Photos`,
   `${home}/Library/Mobile Documents`,
+  `${home}/Library/Calendars`,
+  `${home}/Library/Application Support/AddressBook`,
+  `${home}/Library/Group Containers/group.com.apple.notes`,
+  `${home}/Library/Safari`,
+  `${home}/Library/CloudStorage`,
   `${home}/.ssh`,
   `${home}/.gnupg`,
 ]

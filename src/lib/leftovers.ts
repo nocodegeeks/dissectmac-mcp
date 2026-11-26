@@ -1,6 +1,7 @@
 import { existsSync, promises as fsp } from 'node:fs'
 import { basename, join } from 'node:path'
 import { listInstalledApps, type InstalledApp } from './apps.js'
+import { mapWithDeadline } from './deadline.js'
 import { duTotal } from './du.js'
 import { runCommand, timeoutMs } from './exec.js'
 import { formatBytes } from './format.js'
@@ -187,16 +188,18 @@ const stripApp = (s: string) => s.replace(/\.app$/i, '').toLowerCase()
 export async function findAppLeftovers(
   input: { app: string },
   deps: LeftoverDeps = {},
-  budgetMs: number = timeoutMs(LEFTOVERS_TIMEOUT_MS),
+  opts: { budgetMs?: number } = {},
 ): Promise<Result<LeftoversData>> {
   const raw = (input.app ?? '').trim()
   if (raw === '') return fail('NOT_FOUND', 'No app name or bundle id given', 'Pass an app name like "Spotify" or a bundle id like "com.spotify.client"')
   const home = (deps.home ?? (() => process.env.HOME || ''))()
-  const deadline = Date.now() + budgetMs
+  const deadline = Date.now() + timeoutMs(opts.budgetMs ?? LEFTOVERS_TIMEOUT_MS)
   const left = () => Math.max(0, deadline - Date.now())
 
   const parsed = parseAppInput(raw)
-  const { apps, partial: appsPartial } = await (deps.listApps ?? listInstalledApps)(home, left())
+  // Only names and bundle ids are needed here: sizing every installed app would eat the budget.
+  const listApps = deps.listApps ?? ((h: string, t: number) => listInstalledApps(h, t, { sizes: false }))
+  const { apps, partial: appsPartial } = await listApps(home, left())
   const installed =
     parsed.kind === 'name'
       ? apps.find((a) => stripApp(a.name) === stripApp(parsed.value))
@@ -213,7 +216,8 @@ export async function findAppLeftovers(
 
   const entries: Leftover[] = []
   for (const [p, match] of matches) {
-    if (p === installed?.path || p.endsWith('.app')) continue
+    if (p === installed?.path || p.endsWith('.app') || p.includes('.app/')) continue
+    if (installed && p.startsWith(installed.path + '/')) continue // inside the bundle itself
     const verdict = checkTrashPath(p, home)
     if (!verdict.allowed) continue
     entries.push({
@@ -227,35 +231,16 @@ export async function findAppLeftovers(
   }
 
   const du = deps.du ?? duTotal
-  let partial = appsPartial
-  let next = 0
-  const worker = async () => {
-    while (next < entries.length) {
-      const e = entries[next++]
-      const remaining = left()
-      if (remaining <= 0) {
-        partial = true
-        continue
-      }
-      let timer: NodeJS.Timeout | undefined
-      const cutoff = new Promise<null>((r) => {
-        timer = setTimeout(() => r(null), remaining)
-      })
-      try {
-        const bytes = await Promise.race([du(e.path, remaining), cutoff])
-        if (bytes === null) partial = true
-        else {
-          e.bytes = bytes
-          e.human = formatBytes(bytes)
-        }
-      } catch {
-        partial = true
-      } finally {
-        clearTimeout(timer)
-      }
+  const { results, partial: cut } = await mapWithDeadline(entries, deadline, CONCURRENCY, (e, remaining) => du(e.path, remaining), () => null)
+  let partial = appsPartial || cut
+  entries.forEach((e, i) => {
+    const bytes = results[i] ?? null
+    if (bytes === null) partial = true
+    else {
+      e.bytes = bytes
+      e.human = formatBytes(bytes)
     }
-  }
-  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, entries.length) }, worker))
+  })
 
   entries.sort((a, b) => {
     if (a.bytes === null && b.bytes === null) return basename(a.path).localeCompare(basename(b.path))

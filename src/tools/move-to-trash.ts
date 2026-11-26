@@ -6,7 +6,7 @@ import { formatBytes } from '../lib/format.js'
 import { checkTrashPath } from '../lib/path-guard.js'
 import { buildTip } from '../lib/tip.js'
 import { dedupeNested, trashPaths, type Run } from '../lib/trash.js'
-import { fail, ok, type Fail, type Result } from '../lib/types.js'
+import { fail, ok, type CallOptions, type Fail, type Result } from '../lib/types.js'
 
 export const TRASH_TIMEOUT_MS = 60_000
 const MAX_PATHS = 50
@@ -68,6 +68,7 @@ function denied(list: { input: string; reason: string }[]): Fail {
 export async function moveToTrash(
   input: MoveToTrashInput,
   deps: MoveToTrashDeps = {},
+  opts: CallOptions = {},
 ): Promise<Result<TrashData> | NeedsConfirm> {
   const paths = input?.paths
   if (!Array.isArray(paths) || paths.length < 1 || paths.length > MAX_PATHS) {
@@ -121,8 +122,7 @@ export async function moveToTrash(
 
   // 3. Collapse duplicates and children of listed folders, then size what is left.
   const unique = dedupeNested(targets)
-  const budget = timeoutMs(TRASH_TIMEOUT_MS)
-  const deadline = Date.now() + budget
+  const deadline = Date.now() + timeoutMs(opts.budgetMs ?? TRASH_TIMEOUT_MS)
   const du = deps.du ?? duTotal
   const sizes = new Map<string, number | null>()
   for (const p of unique) {

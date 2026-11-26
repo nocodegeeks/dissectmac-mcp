@@ -6,7 +6,7 @@ import { runFindLargeFiles } from '../lib/find.js'
 import { formatBytes } from '../lib/format.js'
 import { lastUsedDates } from '../lib/mdls.js'
 import { buildTip } from '../lib/tip.js'
-import { fail, ok, type Result } from '../lib/types.js'
+import { fail, ok, type CallOptions, type Result } from '../lib/types.js'
 import { resolveDirectory } from './scan-folder.js'
 
 export const FIND_TIMEOUT_MS = 120_000
@@ -39,7 +39,10 @@ function realHome(): string | null {
   }
 }
 
-export async function findLargeFiles(input: FindLargeFilesInput): Promise<Result<{ files: LargeFile[] }>> {
+export async function findLargeFiles(
+  input: FindLargeFilesInput,
+  opts: CallOptions = {},
+): Promise<Result<{ files: LargeFile[] }>> {
   const minMb = input.min_size_mb ?? 100
   const limit = input.limit ?? 50
   const olderThan = input.older_than_days
@@ -48,8 +51,10 @@ export async function findLargeFiles(input: FindLargeFilesInput): Promise<Result
   if ('error' in resolved) return resolved.error
   const { root } = resolved
 
-  const budget = timeoutMs(FIND_TIMEOUT_MS)
-  const found = await runFindLargeFiles(root, minMb, budget)
+  // One deadline for find and mdls together: mdls only gets what find left over.
+  const deadline = Date.now() + timeoutMs(opts.budgetMs ?? FIND_TIMEOUT_MS)
+  const left = () => Math.max(0, deadline - Date.now())
+  const found = await runFindLargeFiles(root, minMb, Math.max(1, left()))
   if (found.paths.length === 0 && found.partial) {
     return fail('TIMEOUT', 'The search timed out before any file was found', 'Try a smaller folder or a higher min_size_mb')
   }
@@ -73,7 +78,7 @@ export async function findLargeFiles(input: FindLargeFilesInput): Promise<Result
   const pool = olderThan === undefined ? stats.slice(0, limit) : stats
   const used = await lastUsedDates(
     pool.map((s) => s.p),
-    budget,
+    left(),
   )
 
   const cutoff = olderThan === undefined ? null : Date.now() - olderThan * DAY_MS

@@ -3,7 +3,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod'
 import { freeUpSpacePrompt } from './prompts/free-up-space.js'
-import { TOOL_DEFS, renderResult, runTool } from './tools/index.js'
+import { MCP_CALL_BUDGET_MS, TOOL_DEFS, renderResult, runTool } from './tools/index.js'
 
 export function version(): string {
   try {
@@ -21,7 +21,7 @@ export function createServer(): McpServer {
       { title: def.title, description: def.description, inputSchema: def.inputSchema, annotations: def.annotations },
       async (input: unknown) => {
         try {
-          const result = await runTool(def, input)
+          const result = await runTool(def, input, { budgetMs: MCP_CALL_BUDGET_MS })
           return {
             content: [{ type: 'text' as const, text: renderResult(result) }],
             structuredContent: result as unknown as Record<string, unknown>,

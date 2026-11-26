@@ -1,5 +1,6 @@
 import { promises as fsp } from 'node:fs'
 import { basename, join } from 'node:path'
+import { mapWithDeadline } from './deadline.js'
 import { duTotal } from './du.js'
 import { runCommand } from './exec.js'
 import { formatBytes } from './format.js'
@@ -96,10 +97,17 @@ export async function readBundleInfo(
   return { bundle_id, version }
 }
 
+export interface ListAppsOptions {
+  /** false skips du and mdls: names, paths, bundle ids and versions only (bytes and last_used stay null). */
+  sizes?: boolean
+}
+
 export async function listInstalledApps(
   home: string,
   timeoutMs: number,
+  opts: ListAppsOptions = {},
 ): Promise<{ apps: InstalledApp[]; partial: boolean }> {
+  const sizes = opts.sizes !== false
   const deadline = Date.now() + timeoutMs
   const left = () => Math.max(0, deadline - Date.now())
   const paths = await findAppBundles(['/Applications', join(home, 'Applications')], left())
@@ -113,48 +121,35 @@ export async function listInstalledApps(
     last_used: null,
   }))
 
-  const lastUsedP = lastUsedDates(paths, left())
-  let partial = false
-  let next = 0
-  const worker = async () => {
-    while (next < apps.length) {
-      const app = apps[next++]
-      const remaining = left()
-      if (remaining <= 0) {
-        partial = true
-        continue
-      }
-      let timer: NodeJS.Timeout | undefined
-      const cutoff = new Promise<null>((r) => {
-        timer = setTimeout(() => r(null), remaining)
-      })
-      try {
-        const info = await Promise.race([readBundleInfo(app.path, remaining), cutoff.then(() => null)])
-        if (info) {
-          app.bundle_id = info.bundle_id
-          app.version = info.version
-        }
-        const bytes = await Promise.race([duTotal(app.path, left()), cutoff])
-        if (bytes === null) partial = true
-        else {
-          app.bytes = bytes
-          app.human = formatBytes(bytes)
-        }
-      } catch {
-        partial = true
-      } finally {
-        clearTimeout(timer)
-      }
-    }
-  }
-  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, apps.length) }, worker))
+  const lastUsedP = sizes ? lastUsedDates(paths, left()) : null
+  // Each item fills in what it can before the deadline; a cut keeps whatever it already set.
+  const { results, partial: cut } = await mapWithDeadline(
+    apps,
+    deadline,
+    CONCURRENCY,
+    async (app, remaining) => {
+      const info = await readBundleInfo(app.path, remaining)
+      app.bundle_id = info.bundle_id
+      app.version = info.version
+      if (!sizes) return true
+      const bytes = await duTotal(app.path, Math.max(1, deadline - Date.now()))
+      if (bytes === null) return false
+      app.bytes = bytes
+      app.human = formatBytes(bytes)
+      return true
+    },
+    () => false,
+  )
+  let partial = cut || results.some((r) => !r)
 
-  const used = await lastUsedP
-  if (used.partial) partial = true
-  apps.forEach((a, i) => {
-    const d = used.dates[i]
-    a.last_used = d ? d.toISOString() : null
-  })
+  if (lastUsedP) {
+    const used = await lastUsedP
+    if (used.partial) partial = true
+    apps.forEach((a, i) => {
+      const d = used.dates[i]
+      a.last_used = d ? d.toISOString() : null
+    })
+  }
 
   apps.sort((a, b) => {
     if (a.bytes === null && b.bytes === null) return a.name.localeCompare(b.name)

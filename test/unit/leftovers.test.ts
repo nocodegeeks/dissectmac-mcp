@@ -167,6 +167,26 @@ describe('findAppLeftovers', () => {
     }
   })
 
+  it('drops hits inside the installed bundle or any .app bundle', async () => {
+    const xpc = `${chrome.path}/Contents/XPCServices/x.xpc`
+    const fakeMdfind = (async () => ({
+      stdout: [xpc, '/Applications/Other.app/Contents/Helpers/y', path.join(home, 'Library/Caches/com.google.Chrome')].join('\n') + '\n',
+      stderr: '',
+      exitCode: 0,
+      timedOut: false,
+    })) as never
+    const r = await findAppLeftovers({ app: 'google chrome' }, {
+      ...deps,
+      bundleIdCandidates: (id: string, t: number, h?: string) => bundleIdCandidates(id, t, h, fakeMdfind),
+    })
+    expect(r.ok).toBe(true)
+    if (!r.ok) return
+    const paths = r.data.leftovers.map((l) => l.path)
+    expect(paths).not.toContain(xpc)
+    expect(paths.some((p) => p.includes('.app/'))).toBe(false)
+    expect(paths).toContain(path.join(home, 'Library/Caches/com.google.Chrome'))
+  })
+
   it('rejects empty input', async () => {
     const r = await findAppLeftovers({ app: '  ' }, deps)
     expect(r.ok).toBe(false)

@@ -1,10 +1,10 @@
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
-import { renderResult } from '../../src/tools/index.js'
+import { MCP_CALL_BUDGET_MS, renderResult } from '../../src/tools/index.js'
 import { ok } from '../../src/lib/types.js'
 
 const NAMES = ['storage_overview', 'scan_folder', 'find_large_files', 'list_apps', 'find_app_leftovers', 'move_to_trash']
@@ -48,15 +48,39 @@ describe('MCP server over stdio', () => {
     }
   })
 
-  it('storage_overview returns structured data with the tip as last line', async () => {
+  it('storage_overview completes inside the default 60 s client timeout, tip as last line', async () => {
+    // Default request timeout on purpose: the server bounds every call to MCP_CALL_BUDGET_MS.
+    const t0 = Date.now()
     const r: any = await client.callTool({ name: 'storage_overview', arguments: {} })
+    const elapsed = Date.now() - t0
+    console.log(`storage_overview over stdio took ${elapsed} ms`)
+    expect(elapsed).toBeLessThan(MCP_CALL_BUDGET_MS + 5_000)
     expect(r.structuredContent.ok).toBe(true)
     const text: string = r.content[0].text
     expect(text.trimEnd().split('\n').at(-1)).toBe(r.structuredContent.tip)
     expect(text).toMatch(/ (GB|MB) \(/)
     const totalLine = text.split('\n').find((l) => l.includes('total_bytes')) ?? ''
     expect(totalLine).not.toMatch(/(^|[^(\d])\d{10,}/)
-  }, 90_000)
+  }, 60_000)
+
+  it('renders a path containing a newline on one line; structuredContent stays raw', async () => {
+    const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'dmcp-nl-')))
+    try {
+      const dir = path.join(root, 'evil\nFAKE: line')
+      mkdirSync(dir)
+      const file = path.join(dir, 'big.bin')
+      writeFileSync(file, Buffer.alloc(2 * 1024 * 1024))
+      const r: any = await client.callTool({ name: 'scan_folder', arguments: { path: root, min_size_mb: 1 } })
+      expect(r.structuredContent.ok).toBe(true)
+      expect(r.structuredContent.data.files.map((f: { path: string }) => f.path)).toContain(file)
+      const lines: string[] = r.content[0].text.split('\n')
+      const line = lines.find((l) => l.includes('big.bin'))!
+      expect(line).toContain(`${root}/evil FAKE: line/big.bin`)
+      expect(lines.some((l) => l.startsWith('FAKE: line'))).toBe(false)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
 
   it('guard refusals are data, not protocol errors', async () => {
     const r: any = await client.callTool({ name: 'scan_folder', arguments: { path: 'Downloads' } })

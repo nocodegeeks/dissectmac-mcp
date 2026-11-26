@@ -2,7 +2,7 @@ import { Command, CommanderError } from 'commander'
 import { z } from 'zod'
 import { fail, type Result } from './lib/types.js'
 import { version } from './server.js'
-import { TOOL_DEFS, renderResult, runTool } from './tools/index.js'
+import { TOOL_DEFS, renderResult, runTool, safeText } from './tools/index.js'
 
 const CAPABILITIES_ENV = {
   DISSECTMAC_MCP_TIMEOUT_MS:
@@ -18,7 +18,7 @@ type Cell = string | number | null | undefined
 
 /** Fixed-width table; the header row is the first line of output. */
 export function formatTable(headers: string[], rows: Cell[][]): string {
-  const cells = rows.map((r) => r.map((c) => (c === null || c === undefined ? '' : String(c))))
+  const cells = rows.map((r) => r.map((c) => (c === null || c === undefined ? '' : safeText(String(c)))))
   const widths = headers.map((h, i) => Math.max(h.length, ...cells.map((r) => r[i]?.length ?? 0)))
   const line = (r: string[]) => r.map((c, i) => c.padEnd(widths[i]!)).join('  ').trimEnd()
   return [line(headers), line(widths.map((w) => '-'.repeat(w))), ...cells.map(line)].join('\n')

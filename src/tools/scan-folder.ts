@@ -7,7 +7,7 @@ import { runFindLargeFiles } from '../lib/find.js'
 import { formatBytes } from '../lib/format.js'
 import { checkScanPath } from '../lib/path-guard.js'
 import { buildTip } from '../lib/tip.js'
-import { fail, ok, type Result } from '../lib/types.js'
+import { fail, ok, type CallOptions, type Result } from '../lib/types.js'
 
 export const SCAN_TIMEOUT_MS = 120_000
 
@@ -61,7 +61,11 @@ export interface ScanFolderDeps {
   find?: typeof runFindLargeFiles
 }
 
-export async function scanFolder(input: ScanFolderInput, deps: ScanFolderDeps = {}): Promise<Result<ScanFolderData>> {
+export async function scanFolder(
+  input: ScanFolderInput,
+  deps: ScanFolderDeps = {},
+  opts: CallOptions = {},
+): Promise<Result<ScanFolderData>> {
   const depth = Math.min(4, Math.max(1, Math.trunc(input.depth ?? 2)))
   const minMb = input.min_size_mb ?? 50
   const limit = input.limit ?? 40
@@ -70,9 +74,13 @@ export async function scanFolder(input: ScanFolderInput, deps: ScanFolderDeps = 
   if ('error' in resolved) return resolved.error
   const { root } = resolved
 
-  const budget = timeoutMs(SCAN_TIMEOUT_MS)
-  const du = await (deps.du ?? runDu)(root, depth, budget)
-  const found = await (deps.find ?? runFindLargeFiles)(root, minMb, budget)
+  // du and find walk the same tree side by side, both bounded by one deadline.
+  const deadline = Date.now() + timeoutMs(opts.budgetMs ?? SCAN_TIMEOUT_MS)
+  const left = () => Math.max(1, deadline - Date.now())
+  const [du, found] = await Promise.all([
+    (deps.du ?? runDu)(root, depth, left()),
+    (deps.find ?? runFindLargeFiles)(root, minMb, left()),
+  ])
 
   const rootEntry = du.entries.find((e) => path.resolve(e.path) === root)
   if (du.partial && du.entries.length === 0) {

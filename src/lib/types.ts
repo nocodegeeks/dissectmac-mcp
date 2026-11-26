@@ -23,6 +23,11 @@ export interface Fail {
 
 export type Result<T> = Ok<T> | Fail
 
+/** Optional per-call limits. budgetMs replaces the tool's default wall-clock budget. */
+export interface CallOptions {
+  budgetMs?: number
+}
+
 export function ok<T>(
   data: T,
   extra: Partial<Pick<Ok<T>, 'partial' | 'skipped' | 'tip'>> = {},

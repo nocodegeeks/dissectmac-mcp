@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
+import { mapWithDeadline } from './deadline.js'
 import { duTotal } from './du.js'
 
 export type WinTier = 'safe' | 'caution'
@@ -58,26 +59,10 @@ export async function probeBigWins(home: string, timeoutMs: number, deps: ProbeD
   const probes: BigWinProbe[] = BIG_WINS.map((e) => ({ ...e, path: join(home, e.sub), bytes: null })).filter((p) =>
     existsSync(p.path),
   )
-
-  let next = 0
-  const worker = async () => {
-    while (next < probes.length) {
-      const probe = probes[next++]
-      const remaining = deadline - Date.now()
-      if (remaining <= 0) continue // out of budget: bytes stays null
-      let timer: NodeJS.Timeout | undefined
-      const cutoff = new Promise<null>((r) => {
-        timer = setTimeout(() => r(null), remaining)
-      })
-      try {
-        probe.bytes = await Promise.race([du(probe.path, remaining), cutoff])
-      } catch {
-        probe.bytes = null
-      } finally {
-        clearTimeout(timer)
-      }
-    }
-  }
-  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, probes.length) }, worker))
+  // Out of budget, timed out or failed: bytes stays null.
+  const { results } = await mapWithDeadline(probes, deadline, CONCURRENCY, (p, remaining) => du(p.path, remaining), () => null)
+  probes.forEach((p, i) => {
+    p.bytes = results[i] ?? null
+  })
   return probes
 }

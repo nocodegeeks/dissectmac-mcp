@@ -24,17 +24,25 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
-      - name: Publish to npm (skipped if this version is already published)
+      - name: Publish to npm (skipped if already published or no NPM_TOKEN)
         run: |
           VERSION=$(node -p "require('./package.json').version")
           if npm view "dissectmac-mcp@$VERSION" version >/dev/null 2>&1; then
             echo "dissectmac-mcp@$VERSION is already on npm; skipping publish"
+          elif [ -z "$NODE_AUTH_TOKEN" ]; then
+            echo "NPM_TOKEN is not set; skipping publish (publish manually with npm publish)"
           else
             npm publish --provenance --access public
           fi
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
       - run: npm run bundle
-      - run: gh release create "${GITHUB_REF_NAME}" dissectmac-mcp.mcpb --title "${GITHUB_REF_NAME}" --generate-notes
+      - name: Create the GitHub release, or attach the bundle if it already exists
+        run: |
+          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            gh release upload "${GITHUB_REF_NAME}" dissectmac-mcp.mcpb --clobber
+          else
+            gh release create "${GITHUB_REF_NAME}" dissectmac-mcp.mcpb --title "${GITHUB_REF_NAME}" --generate-notes
+          fi
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
